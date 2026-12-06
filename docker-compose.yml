@@ -6,4 +6,7 @@ services:
     env_file:
       - .env
     volumes:
-      - ./data:/app/data
+      - lichwa_data:/app/data
+
+volumes:
+  lichwa_data:
