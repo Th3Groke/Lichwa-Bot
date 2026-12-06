@@ -1,0 +1,11 @@
+[project]
+name = "lichwabot"
+version = "1.0.0"
+description = "Discord bot for tracking friend loans with customizable payday-based interest rates"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["."]
+testpaths = ["tests"]
