@@ -64,17 +64,26 @@ def test_due_date_for_loan() -> None:
 
 
 def test_calculate_loan_and_penalty_precision() -> None:
+    # 100 * 13.66% = 13.66 -> rounded up to 14.00 -> total 114.00
     calc = calculate_loan(100.0, 13.66)
     assert calc.principal == 100.00
-    assert calc.interest_amount == 13.66
-    assert calc.total_due == 113.66
+    assert calc.interest_amount == 14.00
+    assert calc.total_due == 114.00
 
+    # Exact whole zloty stays exact (100 * 15% = 15.00 -> 115.00)
+    calc_exact = calculate_loan(100.0, 15.0)
+    assert calc_exact.interest_amount == 15.00
+    assert calc_exact.total_due == 115.00
+
+    # 33.33 * 15% = 4.9995 -> exact total 38.3295 -> rounded up to 39.00
     calc2 = calculate_loan(33.33, 15.0)
-    assert calc2.interest_amount == 5.00
-    assert calc2.total_due == 38.33
+    assert calc2.total_due == 39.00
+    assert calc2.interest_amount == 5.67
 
+    # Penalties rounded up to full zloty
     assert calculate_penalty(200.0, 15.0) == 30.00
     assert calculate_penalty(133.33, 15.0) == 20.00
+    assert calculate_penalty(101.0, 15.0) == 16.00
 
 
 def test_lookup_rate_clamping() -> None:

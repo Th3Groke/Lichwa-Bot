@@ -5,7 +5,7 @@ from __future__ import annotations
 import calendar
 from dataclasses import dataclass
 from datetime import date, timedelta
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, ROUND_CEILING, ROUND_HALF_UP
 
 # Exact values from oprocentowanie.png ("Tabela opłat dla Bartka")
 DEFAULT_RATES: dict[int, float] = {
@@ -42,6 +42,7 @@ DEFAULT_RATES: dict[int, float] = {
 }
 
 TWO_PLACES = Decimal("0.01")
+WHOLE_UNIT = Decimal("1")
 
 
 def round_money(value: float | Decimal) -> float:
@@ -147,7 +148,7 @@ class LoanCalculation:
 
 
 def calculate_loan(principal: float, rate_percent: float) -> LoanCalculation:
-    """Calculate interest and total due using Decimal HALF_UP rounding."""
+    """Calculate interest and total due, rounding up to full zloty (ROUND_CEILING)."""
     if principal <= 0:
         raise ValueError("principal must be > 0")
     if rate_percent < 0:
@@ -155,8 +156,9 @@ def calculate_loan(principal: float, rate_percent: float) -> LoanCalculation:
 
     p_dec = Decimal(str(principal)).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
     r_dec = Decimal(str(rate_percent))
-    interest_dec = (p_dec * r_dec / Decimal("100")).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
-    total_dec = (p_dec + interest_dec).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+    exact_total = p_dec + (p_dec * r_dec / Decimal("100"))
+    total_dec = exact_total.quantize(WHOLE_UNIT, rounding=ROUND_CEILING)
+    interest_dec = (total_dec - p_dec).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
     return LoanCalculation(
         principal=float(p_dec),
         interest_rate=float(r_dec),
@@ -166,7 +168,7 @@ def calculate_loan(principal: float, rate_percent: float) -> LoanCalculation:
 
 
 def calculate_penalty(principal: float, penalty_percent: float = 15.0) -> float:
-    """Calculate late penalty as penalty_percent of principal (podstawa oprocentowania)."""
+    """Calculate late penalty as penalty_percent of principal, rounded up to full zloty."""
     if principal <= 0:
         raise ValueError("principal must be > 0")
     if penalty_percent < 0:
@@ -174,5 +176,5 @@ def calculate_penalty(principal: float, penalty_percent: float = 15.0) -> float:
 
     p_dec = Decimal(str(principal)).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
     r_dec = Decimal(str(penalty_percent))
-    penalty_dec = (p_dec * r_dec / Decimal("100")).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+    penalty_dec = (p_dec * r_dec / Decimal("100")).quantize(WHOLE_UNIT, rounding=ROUND_CEILING)
     return float(penalty_dec)
