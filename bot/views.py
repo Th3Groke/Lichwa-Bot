@@ -55,6 +55,13 @@ class LoanRequestView(discord.ui.View):
         grace_days = int(await self.bot.db.get_setting("grace_days", "7"))
         due = due_date_for_loan(self.bot.today(), payday_day, grace_days)
 
+        prev_records = await self.bot.db.get_records()
+        prev_max_single = (
+            prev_records.biggest_single_loan.principal
+            if prev_records.biggest_single_loan is not None
+            else 0.0
+        )
+
         loan = await self.bot.db.create_loan(
             borrower_id=str(self.borrower_id),
             lender_id=str(interaction.user.id),
@@ -65,10 +72,19 @@ class LoanRequestView(discord.ui.View):
             due_date=due,
             description=self.description,
         )
+        is_new_peak, new_peak = await self.bot.db.update_peak_debt(self.bot.today().isoformat())
 
         self._disable_all()
         embed = build_loan_embed(loan, self.currency)
         embed.title = f"✅ Wniosek zatwierdzony — Pożyczka #{loan.id}"
+        badges: list[str] = []
+        if prev_records.total_loans_count > 0 and loan.principal > prev_max_single:
+            badges.append(f"🥇 Najwyższa pojedyncza pożyczka ({fmt_money(loan.principal, self.currency)})!")
+        if prev_records.total_loans_count > 0 and is_new_peak:
+            badges.append(f"📈 Nowy rekord łącznego zadłużenia ({fmt_money(new_peak, self.currency)})!")
+        if badges:
+            embed.add_field(name="🏆 NOWY REKORD!", value="\n".join(badges), inline=False)
+
         await interaction.response.edit_message(embed=embed, view=self)
         await self.bot.refresh_dashboard()
 
@@ -139,6 +155,7 @@ class OverdueActionView(discord.ui.View):
             except ValueError:
                 continue
 
+        await self.bot.db.update_peak_debt(self.bot.today().isoformat())
         self._disable_all()
         embed = discord.Embed(
             title=f"⚠️ Nałożono karę ({fmt_pct(self.penalty_rate)})",

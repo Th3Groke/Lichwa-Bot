@@ -62,6 +62,7 @@ class SchedulerCog(commands.Cog):
             and settings.get("last_payday_reminder") != today_iso
         ):
             deadline = last_pd + timedelta(days=grace_days)
+            await self.bot.db.update_peak_debt(today_iso)
             mention = f"<@{borrower_id}> " if borrower_id else ""
             embed = discord.Embed(
                 title="💸 Dzień wypłaty — przypomnienie o spłacie",
@@ -82,6 +83,7 @@ class SchedulerCog(commands.Cog):
             and summary.total_remaining > 0
             and settings.get("last_warning_reminder") != today_iso
         ):
+            await self.bot.db.update_peak_debt(today_iso)
             mention = f"<@{borrower_id}> " if borrower_id else ""
             embed = discord.Embed(
                 title="⏰ Ostatni dzień na spłatę bez kary!",
@@ -113,6 +115,7 @@ class SchedulerCog(commands.Cog):
                     f"`#{updated.id}`: **+{fmt_money(pen, currency)}** "
                     f"(do spłaty: **{fmt_money(updated.remaining, currency)}**)"
                 )
+            await self.bot.db.update_peak_debt(today_iso)
             mention = f"<@{borrower_id}> " if borrower_id else ""
             embed = discord.Embed(
                 title=f"⚠️ Automatycznie nałożono karę ({fmt_pct(penalty_rate)})",

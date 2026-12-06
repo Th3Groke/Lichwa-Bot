@@ -9,6 +9,7 @@ Bot na Discorda do zarządzania kanałem z pożyczkami między znajomymi. Automa
 - **Wnioski i zatwierdzanie**: pożyczkobiorca może wysłać `/wniosek`, a pożyczkodawca zatwierdza lub odrzuca go jednym kliknięciem.
 - **Spłaty FIFO i częściowe**: `/splata` automatycznie rozlicza najstarsze aktywne pożyczki (lub wskazaną po ID).
 - **Kary i odroczenia**: codzienne przypomnienia w dzień wypłaty oraz 1 dzień przed końcem 7-dniowej karencji; po terminie alert z przyciskami **Nałóż karę (15%)** lub **Uzgodniono odroczenie (+7 dni)** (można też włączyć tryb automatycznej kary).
+- **Rekordy, statystyki i eksport CSV**: `/rekordy` pokazuje rekordowe kwoty pożyczek, najwyższe łączne zadłużenie i statystyki wszech czasów (plus odznaki 🏆 przy pobiciu rekordu), a `/eksport` generuje plik CSV do Excela/Google Sheets.
 - **Trwała baza SQLite** montowana jako wolumen w Dockerze.
 
 ## Szybki start (Docker)
@@ -50,6 +51,8 @@ Bot na Discorda do zarządzania kanałem z pożyczkami między znajomymi. Automa
 | `/historia` | Każdy | Wyświetla historię pożyczek i operacji |
 | `/kalkulator` | Każdy | Symuluje odsetki bez zapisywania pożyczki |
 | `/tabela` | Każdy | Wyświetla aktualną tabelę oprocentowania i zasady |
+| `/rekordy` | Każdy | Pokazuje rekordy pożyczek, rekord długu i statystyki wszech czasów |
+| `/eksport` | Każdy | Eksportuje historię pożyczek lub operacji do pliku CSV |
 | `/stawka ustaw\|krzywa\|reset` | Pożyczkodawca | Modyfikuje stawki oprocentowania i powiadamia na kanale |
 | `/konfiguracja ...` | Pożyczkodawca | Zarządza ustawieniami bota i tablicą długu |
 

@@ -76,6 +76,13 @@ class LoansCog(commands.Cog):
         calc = calculate_loan(kwota, rate)
         due = due_date_for_loan(today, payday_day, grace_days)
 
+        prev_records = await self.bot.db.get_records()
+        prev_max_single = (
+            prev_records.biggest_single_loan.principal
+            if prev_records.biggest_single_loan is not None
+            else 0.0
+        )
+
         loan = await self.bot.db.create_loan(
             borrower_id=borrower_id,
             lender_id=str(interaction.user.id),
@@ -86,8 +93,17 @@ class LoansCog(commands.Cog):
             due_date=due,
             description=opis,
         )
+        is_new_peak, new_peak = await self.bot.db.update_peak_debt(today.isoformat())
 
         embed = build_loan_embed(loan, currency)
+        badges: list[str] = []
+        if prev_records.total_loans_count > 0 and loan.principal > prev_max_single:
+            badges.append(f"🥇 Najwyższa pojedyncza pożyczka ({fmt_money(loan.principal, currency)})!")
+        if prev_records.total_loans_count > 0 and is_new_peak:
+            badges.append(f"📈 Nowy rekord łącznego zadłużenia ({fmt_money(new_peak, currency)})!")
+        if badges:
+            embed.add_field(name="🏆 NOWY REKORD!", value="\n".join(badges), inline=False)
+
         await interaction.response.send_message(embed=embed)
         await self.bot.refresh_dashboard()
 
@@ -228,6 +244,7 @@ class LoansCog(commands.Cog):
             except ValueError as exc:
                 lines.append(f"❌ {exc}")
 
+        await self.bot.db.update_peak_debt(self.bot.today().isoformat())
         embed = discord.Embed(
             title=f"⚠️ Nałożono karę ({fmt_pct(penalty_rate)} podstawy)",
             description="\n".join(lines),

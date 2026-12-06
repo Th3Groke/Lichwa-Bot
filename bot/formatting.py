@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta
 import discord
 
 from bot.calculator import next_payday_after
-from bot.database import DebtSummary, Loan, Transaction
+from bot.database import DebtSummary, Loan, LoanRecords, Transaction
 
 
 def fmt_money(amount: float, currency: str = "zł") -> str:
@@ -254,4 +254,63 @@ def build_history_embed(
             tx_lines.append(f"{ic} [{fmt_date_short(tx.created_at)}] {tx.type} {loan_ref} {amt}{note}")
         embed.add_field(name="Ostatnie operacje", value="\n".join(tx_lines), inline=False)
 
+    return embed
+
+
+def build_records_embed(
+    records: LoanRecords,
+    currency: str = "zł",
+    borrower_id: str | None = None,
+) -> discord.Embed:
+    embed = discord.Embed(
+        title="🏆 Rekordy i Statystyki — LichwaBot",
+        color=discord.Color.gold(),
+        timestamp=datetime.now(),
+    )
+    if borrower_id:
+        embed.description = f"Pożyczkobiorca: <@{borrower_id}>"
+
+    if records.total_loans_count == 0:
+        embed.description = (embed.description + "\n\n" if embed.description else "") + (
+            "Brak zapisanych pożyczek — jeszcze nie ustanowiono żadnych rekordów."
+        )
+        return embed
+
+    if records.biggest_single_loan is not None:
+        big = records.biggest_single_loan
+        desc = f" — *{big.description}*" if big.description else ""
+        embed.add_field(
+            name="🥇 Najwyższa pojedyncza pożyczka",
+            value=(
+                f"**{fmt_money(big.principal, currency)}** "
+                f"(`#{big.id}`, {fmt_date_short(big.created_at)}, {fmt_pct(big.interest_rate)}){desc}"
+            ),
+            inline=False,
+        )
+
+    peak_date_txt = f" ({records.peak_debt_date})" if records.peak_debt_date else ""
+    embed.add_field(
+        name="📈 Rekord łącznego zadłużenia",
+        value=f"**{fmt_money(records.peak_debt, currency)}**{peak_date_txt}",
+        inline=True,
+    )
+
+    if records.highest_rate_loan is not None:
+        hr = records.highest_rate_loan
+        embed.add_field(
+            name="🔥 Najwyższe oprocentowanie",
+            value=f"**{fmt_pct(hr.interest_rate)}** (`#{hr.id}`, Dzień {hr.days_since_payday})",
+            inline=True,
+        )
+
+    stats_text = (
+        f"Liczba pożyczek: **{records.total_loans_count}** "
+        f"(aktywne: {records.active_loans_count}, spłacone: {records.paid_loans_count})\n"
+        f"Łącznie pożyczono: **{fmt_money(records.total_borrowed, currency)}**\n"
+        f"Średnia pożyczka: **{fmt_money(records.average_loan, currency)}**\n"
+        f"Łącznie naliczonych odsetek: **{fmt_money(records.total_interest_charged, currency)}**\n"
+        f"Łącznie kar ({records.penalties_count}x): **{fmt_money(records.total_penalties_charged, currency)}**\n"
+        f"Łącznie spłacono: **{fmt_money(records.total_repaid, currency)}**"
+    )
+    embed.add_field(name="📊 Statystyki wszech czasów", value=stats_text, inline=False)
     return embed

@@ -135,3 +135,74 @@ async def test_rate_customization_and_cancel(db: Database) -> None:
     summary = await db.get_debt_summary()
     assert summary.active_count == 0
     assert summary.total_remaining == 0.0
+
+
+async def test_records_peak_debt_and_csv_export(db: Database) -> None:
+    # Empty records
+    empty = await db.get_records()
+    assert empty.total_loans_count == 0
+    assert empty.biggest_single_loan is None
+    assert empty.peak_debt == 0.0
+
+    # Loan 1: 100 @ 15% = 115.00
+    c1 = calculate_loan(100.0, 15.0)
+    loan1 = await db.create_loan(
+        borrower_id="111",
+        lender_id="222",
+        principal=c1.principal,
+        days_since_payday=1,
+        interest_rate=c1.interest_rate,
+        interest_amount=c1.interest_amount,
+        due_date=date(2026, 6, 17),
+        description="pizza",
+    )
+    is_peak1, peak1 = await db.update_peak_debt("2026-06-01")
+    assert is_peak1 is True
+    assert peak1 == 115.00
+
+    # Loan 2: 300 @ 5% = 315.00 -> total active debt 430.00
+    c2 = calculate_loan(300.0, 5.0)
+    loan2 = await db.create_loan(
+        borrower_id="111",
+        lender_id="222",
+        principal=c2.principal,
+        days_since_payday=12,
+        interest_rate=c2.interest_rate,
+        interest_amount=c2.interest_amount,
+        due_date=date(2026, 6, 17),
+        description="rower",
+    )
+    is_peak2, peak2 = await db.update_peak_debt("2026-06-05")
+    assert is_peak2 is True
+    assert peak2 == 430.00
+
+    # Repay loan1 fully -> active debt drops to 315.00, but peak_debt stays 430.00
+    await db.record_repayment(amount=115.0, actor_id="222", loan_id=loan1.id)
+    is_peak3, peak3 = await db.update_peak_debt("2026-06-10")
+    assert is_peak3 is False
+    assert peak3 == 430.00
+
+    records = await db.get_records()
+    assert records.total_loans_count == 2
+    assert records.active_loans_count == 1
+    assert records.paid_loans_count == 1
+    assert records.total_borrowed == 400.00
+    assert records.average_loan == 200.00
+    assert records.total_interest_charged == 30.00
+    assert records.total_repaid == 115.00
+    assert records.biggest_single_loan is not None
+    assert records.biggest_single_loan.id == loan2.id
+    assert records.highest_rate_loan is not None
+    assert records.highest_rate_loan.id == loan1.id
+    assert records.peak_debt == 430.00
+    assert records.peak_debt_date == "2026-06-05"
+
+    # CSV exports
+    loans_csv = await db.export_loans_csv()
+    assert loans_csv.startswith("\ufeffID,Status,")
+    assert "pizza" in loans_csv
+    assert "rower" in loans_csv
+
+    tx_csv = await db.export_transactions_csv()
+    assert tx_csv.startswith("\ufeffID,ID pozyczki,Typ,Kwota,Data,Notatka")
+    assert "REPAYMENT" in tx_csv

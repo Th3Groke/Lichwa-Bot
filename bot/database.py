@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import os
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
@@ -24,6 +26,8 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "borrower_id": "",
     "last_payday_reminder": "",
     "last_warning_reminder": "",
+    "peak_debt": "0.0",
+    "peak_debt_date": "",
 }
 
 
@@ -78,6 +82,23 @@ class DebtSummary:
     total_penalties: float
     total_paid: float
     total_remaining: float
+
+
+@dataclass
+class LoanRecords:
+    total_loans_count: int
+    active_loans_count: int
+    paid_loans_count: int
+    total_borrowed: float
+    total_interest_charged: float
+    total_penalties_charged: float
+    total_repaid: float
+    average_loan: float
+    penalties_count: int
+    biggest_single_loan: Loan | None
+    highest_rate_loan: Loan | None
+    peak_debt: float
+    peak_debt_date: str | None
 
 
 class Database:
@@ -558,3 +579,150 @@ class Database:
             )
             for r in rows
         ]
+
+    # --- Records & CSV Export ---
+
+    async def update_peak_debt(self, today_iso: str) -> tuple[bool, float]:
+        """Update stored all-time peak debt if current active debt exceeds it.
+
+        Returns (is_new_record, current_peak_debt).
+        """
+        summary = await self.get_debt_summary()
+        stored_peak = float(await self.get_setting("peak_debt", "0.0") or "0.0")
+        if summary.total_remaining > stored_peak:
+            await self.set_setting("peak_debt", f"{summary.total_remaining:.2f}")
+            await self.set_setting("peak_debt_date", today_iso)
+            return True, summary.total_remaining
+        return False, stored_peak
+
+    async def get_records(self, borrower_id: str | None = None) -> LoanRecords:
+        """Compute all-time loan records and statistics (excluding CANCELLED loans)."""
+        clauses = ["status != 'CANCELLED'"]
+        params: list[Any] = []
+        if borrower_id is not None:
+            clauses.append("borrower_id = ?")
+            params.append(borrower_id)
+
+        where = f"WHERE {' AND '.join(clauses)}"
+        cursor = await self.conn.execute(
+            f"SELECT * FROM loans {where} ORDER BY id ASC",
+            params,
+        )
+        rows = await cursor.fetchall()
+        loans = [self._row_to_loan(r) for r in rows]
+
+        total_borrowed = Decimal("0.00")
+        total_interest = Decimal("0.00")
+        total_penalties = Decimal("0.00")
+        total_repaid = Decimal("0.00")
+        active_count = 0
+        paid_count = 0
+        penalties_count = 0
+        biggest: Loan | None = None
+        highest_rate: Loan | None = None
+
+        for loan in loans:
+            total_borrowed += Decimal(str(loan.principal))
+            total_interest += Decimal(str(loan.interest_amount))
+            total_penalties += Decimal(str(loan.penalty_amount))
+            total_repaid += Decimal(str(loan.amount_paid))
+            penalties_count += loan.penalty_applied
+            if loan.status == "ACTIVE":
+                active_count += 1
+            elif loan.status == "PAID":
+                paid_count += 1
+
+            if biggest is None or loan.principal > biggest.principal:
+                biggest = loan
+            if highest_rate is None or loan.interest_rate > highest_rate.interest_rate:
+                highest_rate = loan
+
+        count = len(loans)
+        avg = round_money(total_borrowed / Decimal(count)) if count > 0 else 0.0
+
+        summary = await self.get_debt_summary(borrower_id=borrower_id)
+        stored_peak = float(await self.get_setting("peak_debt", "0.0") or "0.0")
+        stored_peak_date = await self.get_setting("peak_debt_date", "") or None
+
+        if borrower_id is None:
+            peak_debt = max(stored_peak, summary.total_remaining)
+            peak_date = stored_peak_date
+        else:
+            peak_debt = summary.total_remaining
+            peak_date = None
+
+        return LoanRecords(
+            total_loans_count=count,
+            active_loans_count=active_count,
+            paid_loans_count=paid_count,
+            total_borrowed=round_money(total_borrowed),
+            total_interest_charged=round_money(total_interest),
+            total_penalties_charged=round_money(total_penalties),
+            total_repaid=round_money(total_repaid),
+            average_loan=avg,
+            penalties_count=penalties_count,
+            biggest_single_loan=biggest,
+            highest_rate_loan=highest_rate,
+            peak_debt=round_money(peak_debt),
+            peak_debt_date=peak_date,
+        )
+
+    async def export_loans_csv(self) -> str:
+        """Export all loans as a UTF-8-BOM CSV string (Excel/Sheets friendly)."""
+        loans = await self.list_loans(limit=100_000, oldest_first=True)
+        buf = io.StringIO()
+        buf.write("\ufeff")
+        writer = csv.writer(buf)
+        writer.writerow([
+            "ID",
+            "Status",
+            "Data utworzenia",
+            "Termin zwrotu",
+            "Odroczenie do",
+            "Kwota pozyczki",
+            "Dni od wyplaty",
+            "Oprocentowanie (%)",
+            "Odsetki",
+            "Kary",
+            "Lacznie do zwrotu",
+            "Splacono",
+            "Pozostalo",
+            "Opis",
+        ])
+        for loan in loans:
+            writer.writerow([
+                loan.id,
+                loan.status,
+                loan.created_at,
+                loan.due_date,
+                loan.extension_until or "",
+                f"{loan.principal:.2f}",
+                loan.days_since_payday,
+                f"{loan.interest_rate:.2f}",
+                f"{loan.interest_amount:.2f}",
+                f"{loan.penalty_amount:.2f}",
+                f"{loan.total_due:.2f}",
+                f"{loan.amount_paid:.2f}",
+                f"{loan.remaining:.2f}",
+                loan.description,
+            ])
+        return buf.getvalue()
+
+    async def export_transactions_csv(self) -> str:
+        """Export all transactions as a UTF-8-BOM CSV string."""
+        cursor = await self.conn.execute("SELECT * FROM transactions ORDER BY id ASC")
+        rows = await cursor.fetchall()
+        buf = io.StringIO()
+        buf.write("\ufeff")
+        writer = csv.writer(buf)
+        writer.writerow(["ID", "ID pozyczki", "Typ", "Kwota", "Data", "Notatka"])
+        for r in rows:
+            writer.writerow([
+                r["id"],
+                r["loan_id"] if r["loan_id"] is not None else "",
+                r["type"],
+                f"{float(r['amount']):.2f}",
+                r["created_at"],
+                r["note"],
+            ])
+        return buf.getvalue()
