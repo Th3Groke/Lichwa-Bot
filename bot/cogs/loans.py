@@ -119,6 +119,13 @@ class LoansCog(commands.Cog):
         opis: str = "",
     ) -> None:
         settings = await self.bot.db.get_all_settings()
+        if settings.get("requests_enabled", "1") != "1":
+            await interaction.response.send_message(
+                "❌ Składanie wniosków (`/wniosek`) jest obecnie wyłączone przez pożyczkodawcę.",
+                ephemeral=True,
+            )
+            return
+
         payday_day = int(settings.get("payday_day", "10"))
         currency = settings.get("currency", "zł")
         lender_id = settings.get("lender_id")

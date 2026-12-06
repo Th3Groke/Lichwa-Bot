@@ -28,6 +28,7 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "last_warning_reminder": "",
     "peak_debt": "0.0",
     "peak_debt_date": "",
+    "requests_enabled": "1",
 }
 
 

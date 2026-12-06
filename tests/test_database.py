@@ -25,6 +25,7 @@ async def test_initial_seeding(db: Database) -> None:
     assert await db.get_setting("payday_day") == "10"
     assert await db.get_setting("penalty_rate") == "15.0"
     assert await db.get_setting("grace_days") == "7"
+    assert await db.get_setting("requests_enabled") == "1"
 
 
 async def test_create_loan_and_fifo_repayments(db: Database) -> None:

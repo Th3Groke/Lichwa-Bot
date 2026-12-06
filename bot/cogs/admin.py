@@ -132,6 +132,7 @@ class AdminCog(commands.Cog):
         borrower_txt = f"<@{s['borrower_id']}>" if s.get("borrower_id") else "nie ustawiono"
         channel_txt = f"<#{s['channel_id']}>" if s.get("channel_id") else "nie ustawiono"
         auto_pen_txt = "TAK (automatycznie)" if s.get("auto_penalty") == "1" else "NIE (przypomnienie + przycisk)"
+        requests_txt = "WŁĄCZONE" if s.get("requests_enabled", "1") == "1" else "WYŁĄCZONE"
 
         embed = discord.Embed(
             title="⚙️ Konfiguracja LichwaBot",
@@ -141,6 +142,7 @@ class AdminCog(commands.Cog):
         embed.add_field(name="Kara za zwłokę", value=fmt_pct(float(s.get("penalty_rate", "15.0"))), inline=True)
         embed.add_field(name="Karencja po wypłacie", value=f"{s.get('grace_days', '7')} dni", inline=True)
         embed.add_field(name="Auto-kara", value=auto_pen_txt, inline=True)
+        embed.add_field(name="Wnioski (/wniosek)", value=requests_txt, inline=True)
         embed.add_field(name="Waluta", value=s.get("currency", "zł"), inline=True)
         embed.add_field(name="Kanał", value=channel_txt, inline=True)
         embed.add_field(name="Pożyczkodawca", value=lender_txt, inline=True)
@@ -215,6 +217,20 @@ class AdminCog(commands.Cog):
             f"✅ Ustawiono domyślnego pożyczkobiorcę: {uzytkownik.mention}."
         )
         await self.bot.refresh_dashboard()
+
+    @konfiguracja_group.command(name="wnioski", description="Włącz lub wyłącz możliwość składania wniosków (/wniosek)")
+    @app_commands.describe(wlaczone="True = wnioski włączone, False = wnioski wyłączone")
+    async def konfiguracja_wnioski(
+        self,
+        interaction: discord.Interaction,
+        wlaczone: bool,
+    ) -> None:
+        if not await self.bot.is_lender(interaction.user):
+            await interaction.response.send_message("Tylko pożyczkodawca może zmieniać konfigurację.", ephemeral=True)
+            return
+        await self.bot.db.set_setting("requests_enabled", "1" if wlaczone else "0")
+        status = "włączone ✅" if wlaczone else "wyłączone 🚫"
+        await interaction.response.send_message(f"Składanie wniosków (`/wniosek`) zostało **{status}**.")
 
     @konfiguracja_group.command(name="tablica", description="Utwórz i przypnij żywą tablicę długu na tym kanale")
     async def konfiguracja_tablica(self, interaction: discord.Interaction) -> None:
