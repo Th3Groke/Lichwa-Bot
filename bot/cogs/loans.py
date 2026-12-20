@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
 import discord
@@ -263,14 +263,16 @@ class LoansCog(commands.Cog):
     @app_commands.command(name="odroczenie", description="Udziel uzgodnionego odroczenia spłaty (tylko pożyczkodawca)")
     @app_commands.describe(
         pozyczka_id="ID pożyczki",
-        do_dnia="Nowy termin zwrotu w formacie RRRR-MM-DD (np. 2026-06-25)",
+        dni="O ile dni przedłużyć termin zwrotu (1-365)",
+        do_dnia="Alternatywnie: konkretna data zwrotu RRRR-MM-DD (np. 2026-06-25)",
         powod="Opcjonalny powód / notatka",
     )
     async def odroczenie(
         self,
         interaction: discord.Interaction,
         pozyczka_id: int,
-        do_dnia: str,
+        dni: app_commands.Range[int, 1, 365] | None = None,
+        do_dnia: str | None = None,
         powod: str = "",
     ) -> None:
         if not await self.bot.is_lender(interaction.user):
@@ -279,14 +281,37 @@ class LoansCog(commands.Cog):
             )
             return
 
-        try:
-            ext_date = date.fromisoformat(do_dnia.strip())
-        except ValueError:
+        if (dni is None and do_dnia is None) or (dni is not None and do_dnia is not None):
             await interaction.response.send_message(
-                "❌ Nieprawidłowy format daty. Użyj `RRRR-MM-DD`, np. `2026-06-25`.",
+                "❌ Podaj dokładnie jeden parametr: `dni` (np. `14`) **albo** `do_dnia` (np. `2026-06-25`).",
                 ephemeral=True,
             )
             return
+
+        if dni is not None:
+            existing = await self.bot.db.get_loan(pozyczka_id)
+            if existing is None or existing.status != "ACTIVE":
+                await interaction.response.send_message(
+                    f"❌ Aktywna pożyczka #{pozyczka_id} nie istnieje.", ephemeral=True
+                )
+                return
+            base_due = date.fromisoformat(existing.due_date)
+            if existing.extension_until:
+                ext_existing = date.fromisoformat(existing.extension_until)
+                if ext_existing > base_due:
+                    base_due = ext_existing
+            base_date = max(base_due, self.bot.today())
+            ext_date = base_date + timedelta(days=dni)
+        else:
+            assert do_dnia is not None
+            try:
+                ext_date = date.fromisoformat(do_dnia.strip())
+            except ValueError:
+                await interaction.response.send_message(
+                    "❌ Nieprawidłowy format daty. Użyj `RRRR-MM-DD`, np. `2026-06-25`.",
+                    ephemeral=True,
+                )
+                return
 
         try:
             loan = await self.bot.db.grant_extension(
@@ -299,10 +324,11 @@ class LoansCog(commands.Cog):
             await interaction.response.send_message(f"❌ {exc}", ephemeral=True)
             return
 
+        days_info = f" (+{dni} dni)" if dni is not None else ""
         embed = discord.Embed(
             title=f"📅 Odroczono pożyczkę #{loan.id}",
             description=(
-                f"Uzgodniono z pożyczkodawcą nowy termin zwrotu: **{ext_date.isoformat()}**."
+                f"Uzgodniono z pożyczkodawcą nowy termin zwrotu: **{ext_date.isoformat()}**{days_info}."
                 + (f"\nPowód: {powod}" if powod else "")
             ),
             color=discord.Color.blue(),

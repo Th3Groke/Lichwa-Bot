@@ -165,7 +165,7 @@ class OverdueActionView(discord.ui.View):
         await interaction.response.edit_message(embed=embed, view=self)
         await self.bot.refresh_dashboard()
 
-    @discord.ui.button(label="Uzgodniono odroczenie (+7 dni)", style=discord.ButtonStyle.secondary, emoji="📅")
+    @discord.ui.button(label="Uzgodniono odroczenie", style=discord.ButtonStyle.secondary, emoji="📅")
     async def grant_extension(
         self, interaction: discord.Interaction, button: discord.ui.Button
     ) -> None:
@@ -175,25 +175,74 @@ class OverdueActionView(discord.ui.View):
             )
             return
 
-        new_due = self.bot.today() + timedelta(days=7)
+        await interaction.response.send_modal(
+            ExtensionDaysModal(parent_view=self, alert_message=interaction.message)
+        )
+
+
+class ExtensionDaysModal(discord.ui.Modal, title="Odroczenie spłaty"):
+    """Modal allowing the lender to specify a custom number of extension days."""
+
+    days_input = discord.ui.TextInput(
+        label="Liczba dni odroczenia (1-365)",
+        default="7",
+        placeholder="np. 7, 14, 30",
+        max_length=3,
+    )
+    reason_input = discord.ui.TextInput(
+        label="Powód (opcjonalnie)",
+        required=False,
+        placeholder="np. uzgodniono przesunięcie terminu",
+        max_length=200,
+    )
+
+    def __init__(
+        self,
+        *,
+        parent_view: OverdueActionView,
+        alert_message: discord.Message | None,
+    ) -> None:
+        super().__init__()
+        self.parent_view = parent_view
+        self.alert_message = alert_message
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        raw_days = self.days_input.value.strip()
+        try:
+            days = int(raw_days)
+            if not 1 <= days <= 365:
+                raise ValueError
+        except ValueError:
+            await interaction.response.send_message(
+                "❌ Podaj poprawną liczbę całkowitą dni od `1` do `365`.",
+                ephemeral=True,
+            )
+            return
+
+        reason = self.reason_input.value.strip() or f"Uzgodniono z pożyczkodawcą (+{days} dni)"
+        new_due = self.parent_view.bot.today() + timedelta(days=days)
         extended = []
-        for lid in self.loan_ids:
+        for lid in self.parent_view.loan_ids:
             try:
-                loan = await self.bot.db.grant_extension(
+                loan = await self.parent_view.bot.db.grant_extension(
                     loan_id=lid,
                     extension_until=new_due,
                     actor_id=str(interaction.user.id),
-                    reason="Uzgodniono z pożyczkodawcą (przycisk alertu)",
+                    reason=reason,
                 )
-                extended.append(f"`#{loan.id}` → do **{new_due.isoformat()}**")
+                extended.append(f"`#{loan.id}` → do **{new_due.isoformat()}** (+{days} dni)")
             except ValueError:
                 continue
 
-        self._disable_all()
+        self.parent_view._disable_all()
         embed = discord.Embed(
-            title="📅 Udzielono odroczenia spłaty",
+            title=f"📅 Udzielono odroczenia spłaty (+{days} dni)",
             description="\n".join(extended) if extended else "Brak aktywnych pożyczek do odroczenia.",
             color=discord.Color.blue(),
         )
-        await interaction.response.edit_message(embed=embed, view=self)
-        await self.bot.refresh_dashboard()
+        if self.alert_message is not None:
+            await interaction.response.defer()
+            await self.alert_message.edit(embed=embed, view=self.parent_view)
+        else:
+            await interaction.response.send_message(embed=embed)
+        await self.parent_view.bot.refresh_dashboard()
