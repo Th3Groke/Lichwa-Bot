@@ -1,6 +1,6 @@
 # LichwaBot 💰
 
-Bot na Discorda do zarządzania kanałem z pożyczkami między znajomymi. Automatycznie wylicza oprocentowanie na podstawie liczby dni od wypłaty (zgodnie z tabelą z `oprocentowanie.png`), utrzymuje przypiętą żywą tablicę długu, przypomina o spłatach i obsługuje kary za zwłokę.
+Bot na Discorda do zarządzania kanałem z pożyczkami między znajomymi napisany dla kolegi w ramach żartu. Automatycznie wylicza oprocentowanie na podstawie liczby dni od wypłaty (zgodnie z tabelą z `oprocentowanie.png`), utrzymuje przypiętą żywą tablicę długu, przypomina o spłatach i obsługuje kary za zwłokę.
 
 ## Funkcjonalności
 
